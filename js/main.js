@@ -2,7 +2,8 @@
 import { Renderer } from './engine/gl.js';
 import { hexToRgb, norm } from './engine/math.js';
 import { Game, DIFFICULTIES, FINAL_STAGE } from './core/game.js';
-import { SURVIVORS, SURVIVOR_LIST } from './core/survivors.js';
+import { SURVIVORS, SURVIVOR_LIST, SLOTS, SLOT_NAMES, SLOT_KEYS, sanitizeLoadout } from './core/survivors.js';
+import { SKILLS } from './core/skills.js';
 import { ITEMS, ITEM, RARITY } from './core/items.js';
 import { World } from './view/world.js';
 import { Camera } from './view/camera.js';
@@ -98,34 +99,151 @@ function titleScreen() {
     </div>`);
 }
 
+let selTab = 'loadout';
+let hoverSkill = null;
+
+function loadoutOf(id) {
+  save.loadouts = save.loadouts || {};
+  save.loadouts[id] = sanitizeLoadout(id, save.loadouts[id]);
+  return save.loadouts[id];
+}
+
+function statBar(label, v, max) {
+  return `<div class="statbar"><span>${label}</span><div><i style="width:${Math.min(100, (v / max) * 100)}%"></i></div><b>${v}</b></div>`;
+}
+
 function selectScreen() {
   state = 'select';
-  const card = (s) => `
-    <div class="card ${s.id === selSurvivor ? 'sel' : ''}" style="--c:${s.color}" data-act="pickSurvivor" data-arg="${s.id}">
-      <div class="name">${s.name}</div>
-      <div class="role">${s.role}</div>
-      <div class="lore">${s.lore}</div>
-      <div class="stats"><span>PV <b>${s.hp}</b></span><span>Armure <b>${s.armor}</b></span><span>Vitesse <b>${s.speed}</b></span></div>
-      ${['primary', 'secondary', 'utility', 'special'].map((k) => {
-        const sk = s.skills[k];
-        return `<div class="sk"><div class="g">${sk.glyph}${TXT}</div><div><b>${sk.name}<kbd>${sk.key}</kbd>${sk.cd ? ` <span>· ${sk.cd} s</span>` : ''}</b><span>${sk.desc}</span></div></div>`;
-      }).join('')}
-    </div>`;
-  const dcard = (d) => `
-    <div class="card ${d.id === selDiff ? 'sel' : ''}" style="--c:${d.color}" data-act="pickDiff" data-arg="${d.id}">
-      <div class="name">${d.name}</div><p>${d.desc}</p>
-    </div>`;
+  const s = SURVIVORS[selSurvivor];
+  const lo = loadoutOf(selSurvivor);
+  const sk = (id) => SKILLS[id];
+  const tile = (surv) => `
+    <button class="ptile ${surv.id === selSurvivor ? 'sel' : ''}" style="--c:${surv.color}" data-act="pickSurvivor" data-arg="${surv.id}" title="${surv.name}">
+      <span>${SKILLS[surv.skills.primary[0]].glyph}${TXT}</span><em>${surv.name}</em>
+    </button>`;
+  let body = '';
+  if (selTab === 'apercu') {
+    body = `
+      <p class="lore">${s.lore}</p>
+      ${statBar('Points de vie', s.hp, 170)}
+      ${statBar('Armure', s.armor, 30)}
+      ${statBar('Vitesse', s.speed, 8)}
+      ${statBar('Régénération', s.regen, 1.5)}
+      <p class="tip"><b>Conseil :</b> ${s.tips}</p>`;
+  } else if (selTab === 'competences') {
+    body = SLOTS.map((k) => {
+      const d = sk(lo[k]);
+      return `<div class="sk"><div class="g">${d.glyph}${TXT}</div><div><b>${d.name} <kbd>${SLOT_KEYS[k]}</kbd>${d.cd ? ` <span>· ${d.cd} s${d.charges > 1 ? ` · ${d.charges} charges` : ''}</span>` : ''}</b><span>${d.desc}</span></div></div>`;
+    }).join('');
+  } else {
+    body = SLOTS.map((k) => {
+      const shown = hoverSkill && s.skills[k].includes(hoverSkill) ? hoverSkill : lo[k];
+      const d = sk(shown);
+      return `
+        <div class="lrow">
+          <div class="lslot">${SLOT_NAMES[k]}<small>${SLOT_KEYS[k]}</small></div>
+          <div class="ltiles">${s.skills[k].map((id) => `
+            <button class="ltile ${lo[k] === id ? 'sel' : ''}" data-act="pickSkill" data-arg="${k}:${id}" data-hover="${id}" title="${sk(id).name}"><span>${sk(id).glyph}${TXT}</span></button>`).join('')}
+          </div>
+          <div class="ldesc"><b>${d.name}</b>${d.cd ? `<small> · ${d.cd} s${d.charges > 1 ? ` · ${d.charges} charges` : ''}</small>` : ''}<span>${d.desc}</span></div>
+        </div>`;
+    }).join('');
+  }
+  const dcard = (d) => `<button class="dchip ${d.id === selDiff ? 'sel' : ''}" style="--c:${d.color}" data-act="pickDiff" data-arg="${d.id}" title="${d.desc}">${d.name}</button>`;
   show(`
-    <div class="screen panel">
-      <h2>Choisis ton survivant</h2>
-      <div class="cards">${SURVIVOR_LIST.map(card).join('')}</div>
-      <h3>Difficulté</h3>
-      <div class="diffs cards">${Object.values(DIFFICULTIES).map(dcard).join('')}</div>
-      <div class="row-end">
-        <button class="btn small" data-act="title">Retour</button>
-        <button class="btn primary" data-act="start">Atterrir</button>
+    <div class="select-wrap">
+      <div class="panel select-panel">
+        <div class="ptiles">${SURVIVOR_LIST.map(tile).join('')}</div>
+        <div class="sname" style="color:${s.color}">${s.name}<small>${s.role}</small></div>
+        <div class="tabs">
+          <button class="${selTab === 'apercu' ? 'sel' : ''}" data-act="tab" data-arg="apercu">Aperçu</button>
+          <button class="${selTab === 'competences' ? 'sel' : ''}" data-act="tab" data-arg="competences">Compétences</button>
+          <button class="${selTab === 'loadout' ? 'sel' : ''}" data-act="tab" data-arg="loadout">Loadout</button>
+        </div>
+        <div class="tabbody">${body}</div>
+        <h3>Difficulté</h3>
+        <div class="dchips">${Object.values(DIFFICULTIES).map(dcard).join('')}</div>
+        <p class="muted small-note">${DIFFICULTIES[selDiff].desc}</p>
+        <div class="row-end">
+          <button class="btn small" data-act="title">Retour</button>
+          <button class="btn primary" data-act="start">Atterrir</button>
+        </div>
       </div>
-    </div>`, true);
+    </div>`, false);
+  menu.querySelectorAll('[data-hover]').forEach((el) => {
+    el.addEventListener('mouseenter', () => { hoverSkill = el.dataset.hover; updateDesc(); });
+    el.addEventListener('mouseleave', () => { hoverSkill = null; updateDesc(); });
+  });
+  setupShowcase();
+}
+
+// Met à jour seulement les descriptions au survol (sans reconstruire l'écran)
+function updateDesc() {
+  const s = SURVIVORS[selSurvivor];
+  const lo = loadoutOf(selSurvivor);
+  menu.querySelectorAll('.lrow').forEach((row, i) => {
+    const k = SLOTS[i];
+    const id = hoverSkill && s.skills[k].includes(hoverSkill) ? hoverSkill : lo[k];
+    const d = SKILLS[id];
+    row.querySelector('.ldesc').innerHTML = `<b>${d.name}</b>${d.cd ? `<small> · ${d.cd} s${d.charges > 1 ? ` · ${d.charges} charges` : ''}</small>` : ''}<span>${d.desc}</span>`;
+  });
+}
+
+// Vitrine 3D : le survivant choisi, posé sur la planète du menu
+let showcase = null;
+function setupShowcase() {
+  const T = menuGame.terrain;
+  if (!showcase) {
+    const b = menuGame.beacon;
+    // un endroit plat, avec de la place devant pour la caméra
+    let best = null;
+    for (let i = 0; i < 300 && !best; i++) {
+      const sp = T.randomFree(2, 0.08, 20, i < 150 ? { x: b.x, z: b.z, min: 12, max: 45 } : null);
+      if (!sp) continue;
+      const yaw = Math.atan2(b.x - sp.x, b.z - sp.z) + 2.4;
+      const cx = sp.x + Math.sin(yaw) * 4.6, cz = sp.z + Math.cos(yaw) * 4.6;
+      let okk = Math.abs(T.height(cx, cz) - sp.y) < 0.5;
+      for (const c of menuGame.colliders) if (Math.hypot(c.x - cx, c.z - cz) < c.r + 1.5 || Math.hypot(c.x - sp.x, c.z - sp.z) < c.r + 3) okk = false;
+      if (okk) best = { x: sp.x, z: sp.z, yaw };
+    }
+    if (!best) best = { x: b.x + 10, z: b.z, yaw: 0 };
+    showcase = { x: best.x, z: best.z, yaw: best.yaw, t: 0, step: 0 };
+  }
+  menuGame.surv = SURVIVORS[selSurvivor];
+  const p = menuGame.player;
+  p.alive = true;
+  p.pos = [showcase.x, T.height(showcase.x, showcase.z), showcase.z];
+  p.vel = [0, 0, 0];
+  p.yaw = showcase.yaw;
+  p.pitch = 0;
+  p.grounded = true;
+  p.act = null;
+  showcase.t = 1.2;
+}
+
+function updateShowcase(dt) {
+  const p = menuGame.player;
+  const sc = showcase;
+  sc.t -= dt;
+  if (p.act) {
+    p.act.t += dt;
+    if (p.act.t > p.act.dur) p.act = null;
+  }
+  if (sc.t <= 0) {
+    sc.t = 2.4;
+    const id = menuGame.surv.id;
+    if (id === 'lame') { p.act = { name: 'swing', t: 0, dur: sc.step % 3 === 2 ? 0.42 : 0.3, step: sc.step % 3 }; world.panim.event({ t: 'slash' }); sc.step++; sc.t = sc.step % 3 === 0 ? 2.4 : 0.45; }
+    else if (id === 'traqueuse') { p.act = { name: 'bow', t: 0, dur: 0.5 }; world.panim.event({ t: 'shot', kind: 'bow' }); }
+    else if (id === 'bastion') { p.act = { name: 'push', t: 0, dur: 0.5 }; world.panim.event({ t: 'shot', kind: 'shotgun' }); }
+    else { world.panim.event({ t: 'shot', kind: 'pistol' }); p.hand = 1 - p.hand; sc.t = sc.step++ % 4 === 3 ? 2.2 : 0.22; }
+  }
+  const f = [Math.sin(p.yaw), 0, Math.cos(p.yaw)];
+  const left = [-f[2], 0, f[0]];
+  const base = [p.pos[0], p.pos[1], p.pos[2]];
+  const C = [base[0] + f[0] * 4.6 - left[0] * 0.2, base[1] + 1.5, base[2] + f[2] * 4.6 - left[2] * 0.2];
+  const target = [base[0] + left[0] * 1.9, base[1] + 1.05, base[2] + left[2] * 1.9];
+  C[1] = Math.max(C[1], menuGame.terrain.height(C[0], C[2]) + 0.8);
+  menuGame.cam = { pos: C, dir: norm([target[0] - C[0], target[1] - C[1], target[2] - C[2]]), dist: 6 };
 }
 
 function logbookScreen() {
@@ -232,7 +350,8 @@ function resume() {
 function startRun() {
   save.last = { survivor: selSurvivor, difficulty: selDiff };
   writeSave(save);
-  game = new Game({ survivor: selSurvivor, difficulty: selDiff });
+  game = new Game({ survivor: selSurvivor, difficulty: selDiff, loadout: loadoutOf(selSurvivor) });
+  menuGame.player.alive = false;
   input.yaw = game.player.yaw;
   input.pitch = -0.1;
   hud.setup(game);
@@ -248,7 +367,7 @@ function startRun() {
   audio.init();
   audio.play('stage');
   endTimer = 0;
-  if (BOT) import('../tests/bot.mjs').then((m) => { botInput = m.makeBot(game, { farm: 120 }); });
+  if (BOT) import('../tests/bot.mjs').then((m) => { botInput = m.makeBot(game, { farm: 120, mobile: true }); });
 }
 
 function recordRun() {
@@ -320,7 +439,14 @@ const actions = {
       openPause();
     } else titleScreen();
   },
-  pickSurvivor: (id) => { selSurvivor = id; selectScreen(); },
+  pickSurvivor: (id) => { selSurvivor = id; hoverSkill = null; selectScreen(); },
+  pickSkill: (arg) => {
+    const [slot, id] = arg.split(':');
+    loadoutOf(selSurvivor)[slot] = id;
+    writeSave(save);
+    selectScreen();
+  },
+  tab: (t) => { selTab = t; selectScreen(); },
   pickDiff: (id) => { selDiff = id; selectScreen(); },
   start: startRun,
   resume,
@@ -378,6 +504,12 @@ function sound(ev) {
     case 'revive': audio.play('revive'); break;
     case 'stage': audio.play('stage'); break;
     case 'autel': audio.play(ev.win ? 'chest' : 'nogold'); break;
+    case 'slash': audio.play('slash', { heavy: ev.kind === 'slash3' || ev.kind === 'upper', hits: ev.hits }); break;
+    case 'hook': audio.play('hook'); break;
+    case 'blink': audio.play('blink'); break;
+    case 'eviscHit': audio.play('evisc'); break;
+    case 'rain': audio.play('rain'); break;
+    case 'overcharge': audio.play('overcharge'); break;
   }
 }
 
@@ -429,7 +561,12 @@ function frame(now) {
     document.getElementById('lockHint').style.display = input.locked ? 'none' : 'block';
     input.endFrame();
   } else if (!playing) {
+    if (state === 'select' && showcase) {
+      updateShowcase(dt);
+      input.endFrame();
+    } else {
     // Caméra du menu : survol lent de la planète
+    menuGame.player.alive = false;
     menuT += dt;
     const T = menuGame.terrain;
     const b = menuGame.beacon;
@@ -439,6 +576,7 @@ function frame(now) {
     const dir = norm([b.x - cx, b.y + 6 - cy, b.z - cz]);
     menuGame.cam = { pos: [cx, cy, cz], dir, dist: 6 };
     input.endFrame();
+    }
   } else {
     input.endFrame();
   }
@@ -459,6 +597,7 @@ requestAnimationFrame(frame);
 window.derive = {
   get game() { return game; },
   get state() { return state; },
+  get menuGame() { return menuGame; },
   start: (surv = 'vigie', diff = 'tempete') => { selSurvivor = surv; selDiff = diff; startRun(); },
   give: (id, n = 1) => { for (let i = 0; i < n; i++) game.addItem(id); },
   gold: (n = 1000) => { game.player.gold += n; },

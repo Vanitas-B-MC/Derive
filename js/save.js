@@ -6,6 +6,7 @@ const DEFAULT = {
   discovered: [],
   records: { runs: 0, wins: 0, bestStage: 0, bestTime: 0, kills: 0, fastestWin: 0 },
   last: { survivor: 'vigie', difficulty: 'tempete' },
+  loadouts: {},
 };
 
 export function loadSave() {
@@ -18,6 +19,7 @@ export function loadSave() {
       discovered: Array.isArray(data.discovered) ? data.discovered : [],
       records: { ...DEFAULT.records, ...(data.records || {}) },
       last: { ...DEFAULT.last, ...(data.last || {}) },
+      loadouts: data.loadouts && typeof data.loadouts === 'object' ? data.loadouts : {},
     };
   } catch {
     return structuredClone(DEFAULT);

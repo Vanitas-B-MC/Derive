@@ -134,6 +134,46 @@ export class Audio {
         this.tone({ type: 'sawtooth', f: 300, f2: 1800, dur: 0.18, vol: 0.18, filter: { f: 4000 } });
         this.noiseHit({ dur: 0.3, vol: 0.2, f: 6000, f2: 1500, type: 'bandpass', q: 3, verb: 0.3 });
         break;
+      case 'bow':
+        if (!this.ok(name, 0.05)) return;
+        this.tone({ type: 'triangle', f: 330, f2: 180, dur: 0.12, vol: 0.12 });
+        this.noiseHit({ dur: 0.1, vol: 0.08, f: 2500, f2: 800, type: 'bandpass', q: 2 });
+        break;
+      case 'ballista':
+        this.tone({ type: 'sawtooth', f: 200, f2: 60, dur: 0.3, vol: 0.2, filter: { f: 1500 } });
+        this.noiseHit({ dur: 0.35, vol: 0.3, f: 3000, f2: 400, verb: 0.3 });
+        break;
+      case 'carabine':
+        this.noiseHit({ dur: 0.18, vol: 0.32, f: 3500, f2: 500 });
+        this.tone({ type: 'square', f: 300, f2: 80, dur: 0.15, vol: 0.18, filter: { f: 2000 }, verb: 0.2 });
+        break;
+      case 'nail':
+        if (!this.ok(name, 0.05)) return;
+        this.tone({ type: 'square', f: 1400, f2: 600, dur: 0.03, vol: 0.06, filter: { f: 4000 } });
+        break;
+      case 'slash':
+        if (!this.ok(name, 0.05)) return;
+        this.noiseHit({ dur: 0.16, vol: o.heavy ? 0.3 : 0.2, f: 900, f2: 4000, type: 'bandpass', q: 1.5 });
+        if (o.hits) this.tone({ type: 'triangle', f: 700, f2: 300, dur: 0.08, vol: 0.12 });
+        break;
+      case 'hook':
+        this.tone({ type: 'square', f: 900, f2: 1500, dur: 0.1, vol: 0.08, filter: { f: 3000 } });
+        this.noiseHit({ dur: 0.2, vol: 0.12, f: 5000, type: 'highpass' });
+        break;
+      case 'blink':
+        if (!this.ok(name, 0.06)) return;
+        this.tone({ type: 'sine', f: 600, f2: 1800, dur: 0.18, vol: 0.12, verb: 0.5 });
+        break;
+      case 'evisc':
+        if (!this.ok(name, 0.04)) return;
+        this.noiseHit({ dur: 0.08, vol: 0.18, f: 4000, f2: 1500, type: 'bandpass', q: 2 });
+        break;
+      case 'rain':
+        this.noiseHit({ dur: 1.2, vol: 0.25, f: 6000, f2: 1500, type: 'bandpass', q: 1, verb: 0.4 });
+        break;
+      case 'overcharge':
+        this.tone({ type: 'sawtooth', f: 100, f2: 800, dur: 0.5, vol: 0.18, filter: { f: 2000 }, verb: 0.4 });
+        break;
       case 'hit':
         if (!this.ok(name, 0.04)) return;
         this.tone({ type: 'triangle', f: o.crit ? 1600 : 700, f2: o.crit ? 2200 : 400, dur: 0.05, vol: o.crit ? 0.14 : 0.07 });

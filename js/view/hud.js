@@ -1,6 +1,7 @@
 // Interface en jeu (DOM) : barres, compétences, objets, nombres de dégâts, annonces.
 import { ITEM, RARITY } from '../core/items.js';
 import { FINAL_STAGE } from '../core/game.js';
+import { SLOTS, SLOT_KEYS } from '../core/survivors.js';
 
 const $ = (id) => document.getElementById(id);
 const TXT = '︎'; // force l'affichage texte des symboles (pas d'émoji)
@@ -49,12 +50,11 @@ export class Hud {
   }
 
   setup(game) {
-    const sk = game.surv.skills;
-    $('skills').innerHTML = ['primary', 'secondary', 'utility', 'special'].map((slot) => `
-      <div class="skill" id="sk-${slot}">
-        <div class="glyph">${sk[slot].glyph}${TXT}</div>
+    $('skills').innerHTML = SLOTS.map((slot) => `
+      <div class="skill" id="sk-${slot}" title="${game.skillDef(slot).name}">
+        <div class="glyph">${game.skillDef(slot).glyph}${TXT}</div>
         <div class="cd"></div><div class="cdtxt"></div><div class="charges"></div>
-        <div class="key">${sk[slot].key}</div>
+        <div class="key">${SLOT_KEYS[slot]}</div>
       </div>`).join('');
     this.itemKey = null;
     this.toasts = [];
@@ -175,13 +175,15 @@ export class Hud {
       const s = p.skills[slot];
       const el = $('sk-' + slot);
       if (!el) continue;
-      const base = game.surv.skills[slot].cd * p.cdMul;
+      const base = (game.skillDef(slot).cd || 0) * p.cdMul;
       const empty = slot !== 'primary' && s.charges <= 0;
       const frac = slot === 'primary' || !base ? 0 : s.charges < s.max ? Math.max(0, s.cd) / base : 0;
       el.querySelector('.cd').style.background = empty || frac > 0 ? `conic-gradient(rgba(0,0,0,0) ${(1 - frac) * 360}deg, rgba(0,0,0,${empty ? 0.65 : 0.25}) 0)` : 'none';
       el.querySelector('.cdtxt').textContent = empty ? Math.ceil(s.cd) : '';
-      el.querySelector('.charges').textContent = s.max > 1 ? s.charges : '';
-      el.classList.toggle('ready', !empty);
+      const combo = slot === 'utility' && p.dashCombo && p.dashCombo.left > 0 && p.dashCombo.window > 0;
+      el.querySelector('.charges').textContent = combo ? '+' + p.dashCombo.left : s.max > 1 ? s.charges : '';
+      el.classList.toggle('ready', !empty || combo);
+      el.classList.toggle('combo', !!combo);
     }
 
     // Objets (reconstruits seulement s'ils changent)

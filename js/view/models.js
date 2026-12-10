@@ -39,55 +39,132 @@ export function buildCommon(R) {
 }
 
 // ---------------------------------------------------------------- survivants
+// Squelette commun : bassin/torse (coordonnées pieds au sol, pivot à la hanche), cuisses,
+// tibias (genoux), bras (pivot à l'épaule, tendus vers +Z) et une cape optionnelle.
+function rig(R, parts, spec) {
+  const out = { ...spec };
+  for (const [k, g] of Object.entries(parts)) out[k] = g ? R.model(g) : null;
+  return out;
+}
+
 function buildSurvivors(R, M) {
   // Vigie : silhouette fine, veste orange, visière cyan, deux pistolets
   {
     const jacket = C('#e8902c'), dark = C('#2a2c36'), skin = C('#3a3f4c'), visor = C('#5af0ff'), scarf = C('#d0383a');
     const torso = new Geo()
-      .at(0, 0.88, 0).box(0.5, 0.26, 0.3, dark)
-      .at(0, 1.1, 0).cyl(0.27, 0.32, 0.42, 6, jacket)
-      .at(0, 1.5, 0).cyl(0.18, 0.12, 0.08, 6, scarf)
+      .at(0, 0.8, 0).box(0.44, 0.2, 0.28, dark)
+      .at(0, 1.0, 0).cyl(0.26, 0.31, 0.5, 6, jacket)
+      .at(0, 1.48, 0).cyl(0.18, 0.12, 0.08, 6, scarf)
       .at(0, 1.66, 0.02).sphere(0.2, 1, skin)
-      .at(0, 1.69, 0.12).box(0.3, 0.09, 0.14, visor)
-      .at(0, 1.1, -0.24).box(0.36, 0.4, 0.18, C('#5a4a3a'))
-      .at(0.05, 1.45, -0.18, 0, 1, 1, 1, 0.5).box(0.12, 0.5, 0.06, scarf, -0.5);
-    const leg = new Geo().at(0, 0, 0).box(0.18, 0.62, 0.22, dark, -0.62).at(0, -0.78, 0.04).box(0.2, 0.2, 0.32, C('#1a1a20'), -0.1);
+      .at(0, 1.69, 0.16).box(0.3, 0.09, 0.14, visor)
+      .at(0, 1.12, -0.25).box(0.36, 0.4, 0.18, C('#5a4a3a'))
+      .at(0, 0.98, 0).cyl(0.3, 0.3, 0.05, 6, C('#5a4a3a'));
+    const thigh = new Geo().box(0.18, 0.44, 0.22, dark, -0.44);
+    const shin = new Geo().box(0.15, 0.34, 0.18, dark, -0.34).at(0, -0.43, 0.05).box(0.19, 0.12, 0.32, C('#1a1a20'));
     const arm = new Geo()
       .at(0, 0, 0.18).box(0.12, 0.12, 0.42, jacket, -0.06)
       .at(0, 0, 0.45).box(0.1, 0.12, 0.12, skin, -0.06)
       .at(0, 0.02, 0.58).box(0.09, 0.16, 0.32, C('#30343c'), -0.08)
       .at(0, 0.07, 0.75).box(0.05, 0.05, 0.04, visor, -0.025);
-    M.vigie = {
-      torso: R.model(torso), legL: R.model(leg), legR: R.model(leg), armL: R.model(arm), armR: R.model(arm),
-      hip: 0.86, shoulder: [0.3, 1.38, 0.02], scale: 1,
-    };
+    const cape = new Geo().at(0, 0, 0, 0, 1, 1, 1, 0.12).box(0.14, 0.55, 0.05, scarf, -0.55);
+    M.vigie = rig(R, { torso, thigh, shin, armL: arm, armR: arm, cape }, {
+      hip: 0.86, hipX: 0.13, thighLen: 0.44, shoulder: [0.3, 1.38, 0.02], capeAt: [0.08, 1.48, -0.16], scale: 1, dual: true,
+    });
   }
   // Bastion : massif, armure bleu acier, gros fusil
   {
     const plate = C('#4a88c0'), dark = C('#23262e'), steel = C('#8a96a6'), visor = C('#ffb040');
     const torso = new Geo()
-      .at(0, 0.9, 0).box(0.7, 0.3, 0.45, dark)
-      .at(0, 1.15, 0).box(0.9, 0.62, 0.6, plate)
-      .at(0, 1.4, 0.18).box(0.6, 0.3, 0.3, steel)
+      .at(0, 0.82, 0).box(0.66, 0.26, 0.45, dark)
+      .at(0, 1.05, 0).box(0.9, 0.7, 0.6, plate)
+      .at(0, 1.38, 0.18).box(0.6, 0.3, 0.3, steel)
       .at(0.55, 1.5, 0).sphere(0.3, 0, plate, 0, Math.random, 0.8)
       .at(-0.55, 1.5, 0).sphere(0.3, 0, plate, 0, Math.random, 0.8)
       .at(0, 1.92, 0.04).box(0.4, 0.36, 0.4, steel, -0.18)
       .at(0, 1.95, 0.24).box(0.3, 0.07, 0.04, visor, -0.035)
-      .at(0, 1.25, -0.4).box(0.6, 0.6, 0.28, C('#3a4250'))
-      .at(0.18, 1.6, -0.45).cyl(0.07, 0.07, 0.4, 6, C('#606a78'))
-      .at(-0.18, 1.6, -0.45).cyl(0.07, 0.07, 0.4, 6, C('#606a78'));
-    const leg = new Geo().box(0.28, 0.6, 0.32, dark, -0.6).at(0, -0.62, 0.05).box(0.32, 0.3, 0.42, plate, -0.2);
+      .at(0, 1.22, -0.4).box(0.6, 0.6, 0.28, C('#3a4250'))
+      .at(0.18, 1.58, -0.45).cyl(0.07, 0.07, 0.4, 6, C('#606a78'))
+      .at(-0.18, 1.58, -0.45).cyl(0.07, 0.07, 0.4, 6, C('#606a78'));
+    const thigh = new Geo().box(0.28, 0.44, 0.32, dark, -0.44);
+    const shin = new Geo().box(0.26, 0.3, 0.3, dark, -0.3).at(0, -0.46, 0.06).box(0.34, 0.32, 0.44, plate, -0.16);
     const armR = new Geo()
       .at(0, 0, 0.15).box(0.22, 0.22, 0.42, plate, -0.11)
       .at(0, -0.02, 0.55).box(0.2, 0.26, 0.7, C('#3a3e48'), -0.13)
       .at(0, 0.1, 0.62).box(0.12, 0.1, 0.8, steel, -0.05)
       .at(0, 0.1, 1.02).box(0.08, 0.08, 0.04, visor, -0.04);
-    const armL = new Geo().at(0, 0, 0.15).box(0.22, 0.22, 0.42, plate, -0.11).at(0, -0.02, 0.42).box(0.2, 0.2, 0.2, dark, -0.1);
-    M.bastion = {
-      torso: R.model(torso), legL: R.model(leg), legR: R.model(leg), armL: R.model(armL), armR: R.model(armR),
-      hip: 0.86, shoulder: [0.5, 1.5, 0.05], scale: 1.08,
-    };
+    const armL = new Geo().at(0, 0, 0.15).box(0.22, 0.22, 0.42, plate, -0.11).at(0, -0.02, 0.42).box(0.22, 0.22, 0.22, dark, -0.11);
+    M.bastion = rig(R, { torso, thigh, shin, armL, armR, cape: null }, {
+      hip: 0.86, hipX: 0.19, thighLen: 0.44, shoulder: [0.5, 1.5, 0.05], scale: 1.08, heavy: true,
+    });
   }
+  // Traqueuse : capuche violette, cape, arc lumineux, carquois
+  {
+    const cloth = C('#7a3aa8'), dark = C('#26202e'), skin = C('#c89a80'), glow = C('#ff9af0'), wood = C('#5a3a2a');
+    const torso = new Geo()
+      .at(0, 0.82, 0).box(0.38, 0.18, 0.24, dark)
+      .at(0, 0.98, 0).cyl(0.22, 0.27, 0.5, 6, cloth)
+      .at(0, 1.45, 0).cyl(0.2, 0.16, 0.12, 6, dark)
+      .at(0, 1.64, 0.02).sphere(0.17, 1, skin)
+      .at(0, 1.71, -0.08).sphere(0.21, 1, cloth, 0, Math.random, 1.15)
+      .at(0, 1.66, 0.17).box(0.2, 0.05, 0.06, glow)
+      .at(0.15, 1.2, -0.22, 0, 1, 1, 1, 0.35).cyl(0.08, 0.08, 0.6, 6, wood, -0.3);
+    for (let i = 0; i < 3; i++) torso.at(0.15 + (i - 1) * 0.04, 1.2, -0.22, 0, 1, 1, 1, 0.35).box(0.02, 0.18, 0.02, glow, 0.3);
+    const thigh = new Geo().box(0.15, 0.44, 0.18, dark, -0.44);
+    const shin = new Geo().box(0.13, 0.34, 0.15, dark, -0.34).at(0, -0.43, 0.04).box(0.16, 0.12, 0.28, wood);
+    const armR = new Geo().at(0, 0, 0.17).box(0.1, 0.1, 0.4, cloth, -0.05).at(0, 0, 0.42).box(0.09, 0.1, 0.1, skin, -0.05);
+    const bow = new Geo().at(0, 0, 0.17).box(0.1, 0.1, 0.4, cloth, -0.05).at(0, 0, 0.42).box(0.09, 0.1, 0.1, skin, -0.05);
+    for (let i = 0; i < 9; i++) {
+      const a0 = -0.95 + (i / 9) * 1.9, a1 = -0.95 + ((i + 1) / 9) * 1.9;
+      const y0 = Math.sin(a0) * 0.62, z0 = 0.5 - (1 - Math.cos(a0)) * 0.35;
+      const y1 = Math.sin(a1) * 0.62, z1 = 0.5 - (1 - Math.cos(a1)) * 0.35;
+      bow.at(0, (y0 + y1) / 2, (z0 + z1) / 2, 0, 1, 1, 1, -Math.atan2(y1 - y0, z1 - z0)).box(0.05, 0.05, Math.hypot(y1 - y0, z1 - z0) + 0.02, i === 4 ? skin : wood, -0.025);
+    }
+    bow.at(0, 0, 0.5 - (1 - Math.cos(0.95)) * 0.35).box(0.015, 2 * Math.sin(0.95) * 0.62, 0.015, glow, -Math.sin(0.95) * 0.62);
+    const cape = new Geo().quad([-0.26, 0, 0], [0.26, 0, 0], [0.32, -1.0, -0.06], [-0.32, -1.0, -0.06], cloth);
+    M.traqueuse = rig(R, { torso, thigh, shin, armL: bow, armR, cape }, {
+      hip: 0.84, hipX: 0.11, thighLen: 0.44, shoulder: [0.27, 1.36, 0.02], capeAt: [0, 1.48, -0.2], scale: 1, archer: true,
+    });
+  }
+  // Lame : armure sombre à liserés turquoise, sabre lumineux, écharpe
+  {
+    const armor = C('#2c3440'), trim = C('#5af0c0'), cloth = C('#1a5a54'), steel = C('#a8b8c8');
+    const torso = new Geo()
+      .at(0, 0.8, 0).box(0.44, 0.22, 0.3, armor)
+      .at(0, 0.98, 0).cyl(0.27, 0.32, 0.52, 6, armor)
+      .at(0, 1.2, 0.27).box(0.36, 0.04, 0.04, trim)
+      .at(0, 0.9, 0.18).box(0.5, 0.24, 0.12, cloth, -0.12)
+      .at(0.34, 1.45, 0, 0, 1, 1, 1, 0, -0.35).box(0.24, 0.1, 0.32, armor)
+      .at(-0.34, 1.45, 0, 0, 1, 1, 1, 0, 0.35).box(0.24, 0.1, 0.32, armor)
+      .at(0, 1.68, 0.02).box(0.3, 0.32, 0.32, armor, -0.16)
+      .at(0, 1.7, 0.18).box(0.26, 0.05, 0.03, trim, -0.025)
+      .at(0, 1.86, -0.05, 0, 1, 1, 1, -0.5).cone(0.06, 0.4, 4, trim);
+    const thigh = new Geo().box(0.18, 0.44, 0.22, armor, -0.44).at(0, -0.15, 0.12).box(0.12, 0.2, 0.02, trim, -0.1);
+    const shin = new Geo().box(0.16, 0.34, 0.2, armor, -0.34).at(0, -0.43, 0.05).box(0.2, 0.12, 0.32, C('#151a22'));
+    const armR = new Geo()
+      .at(0, 0, 0.17).box(0.12, 0.12, 0.42, armor, -0.06)
+      .at(0, 0, 0.43).box(0.1, 0.12, 0.12, cloth, -0.06)
+      .at(0, 0, 0.5).box(0.22, 0.05, 0.05, steel, -0.025)
+      .at(0, 0, 0.55).box(0.04, 0.06, 0.3, C('#3a2a20'), -0.03)
+      .at(0, 0.0, 0.7).box(0.03, 0.12, 1.25, steel, -0.06)
+      .at(0, 0.065, 0.7).box(0.035, 0.02, 1.25, trim, -0.01);
+    const armL = new Geo().at(0, 0, 0.17).box(0.12, 0.12, 0.42, armor, -0.06).at(0, 0, 0.43).box(0.1, 0.12, 0.12, cloth, -0.06);
+    const cape = new Geo().at(0, 0, 0).box(0.18, 0.9, 0.04, cloth, -0.9).at(0, -0.88, 0).box(0.18, 0.04, 0.05, trim);
+    M.lame = rig(R, { torso, thigh, shin, armL, armR, cape }, {
+      hip: 0.86, hipX: 0.13, thighLen: 0.44, shoulder: [0.3, 1.38, 0.02], capeAt: [-0.1, 1.5, -0.17], scale: 1, sword: true,
+    });
+  }
+  // Projectiles et effets propres aux survivants
+  M.arrow = R.model(new Geo().at(0, 0, 0).box(0.05, 0.05, 1.0, C('#5a3a2a'), -0.025).at(0, 0, 0.5).cone(0.07, 0.25, 4, C('#ff9af0')), {});
+  M.glaive = R.model(new Geo().ring(0.25, 0.65, 10, C('#e0c0ff')).at(0, 0, 0).disc(0.25, 8, C('#7a3aa8')), { unlit: true });
+  M.javelot = R.model(new Geo().box(0.07, 0.07, 2.2, C('#6a4a30'), -0.035).at(0, 0, 1.1).cone(0.1, 0.45, 4, C('#e0e0f0')), {});
+  const arc = new Geo();
+  for (let i = 0; i < 16; i++) {
+    const a0 = -1.25 + (i / 16) * 2.5, a1 = -1.25 + ((i + 1) / 16) * 2.5;
+    const f = (a) => 1 - Math.abs(a) / 1.25;
+    const p = (r, a) => [Math.sin(a) * r, 0, Math.cos(a) * r];
+    arc.quad(p(0.7, a0), p(0.7, a1), p(1, a1), p(1, a0), (q) => { const a = Math.atan2(q[0], q[2]); const k = f(a); return [k, k, k]; });
+  }
+  M.arc = R.model(arc, { additive: true, order: 7 });
 }
 
 // ---------------------------------------------------------------- ennemis

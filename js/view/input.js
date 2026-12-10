@@ -90,6 +90,7 @@ export class Input {
       fire1: this.mouse[0],
       fire2: this.mouse[2] || this.mousePressed[2],
       utility: k('ShiftLeft') || k('ShiftRight'),
+      utilityHit: this.hit('ShiftLeft') || this.hit('ShiftRight'),
       special: k('KeyR') || this.mouse[1],
       jump: this.hit('Space'),
       sprint: this.settings.autoSprint,

@@ -56,31 +56,51 @@ console.log('Objets');
   ok(g.stats.kills > 10, `${g.stats.kills} éliminations avec tous les objets`);
 }
 
+console.log('Toutes les compétences (chaque variante, 3 min de jeu)');
+{
+  const { SURVIVORS, SLOTS } = await import('../js/core/survivors.js');
+  for (const surv of Object.values(SURVIVORS)) {
+    for (let v = 0; v < 2; v++) {
+      const loadout = Object.fromEntries(SLOTS.map((k) => [k, surv.skills[k][v % surv.skills[k].length]]));
+      const g = new Game({ survivor: surv.id, difficulty: 'tempete', seed: 77 + v, loadout });
+      const bot = makeBot(g, { farm: 60, mobile: true });
+      let err = null, maxSpeed = 0, air = 0, used = 0;
+      try {
+        for (let i = 0; i < 60 * 180 && !g.over; i++) {
+          g.player.invuln = 10;
+          const inp = bot(1 / 60);
+          if (i % 400 === 0) g.player.gold += 500;
+          g.update(1 / 60, inp);
+          const p = g.player;
+          maxSpeed = Math.max(maxSpeed, Math.hypot(p.vel[0], p.vel[2]));
+          if (!p.grounded) air++;
+          if (p.motion || p.grapple || p.evisc) used++;
+          if (!finite(g)) { err = 'valeur invalide à ' + g.time.toFixed(1) + ' s'; break; }
+        }
+      } catch (e) { err = e.stack.split('\n').slice(0, 3).join(' | '); }
+      ok(!err && g.stats.kills > 15, `${surv.name} [${Object.values(loadout).join(', ')}] : ${g.stats.kills} kills, vitesse max ${maxSpeed.toFixed(0)} m/s, ${(used / 60).toFixed(1)} s en mouvement spécial${err ? ' — ' + err : ''}`);
+    }
+  }
+}
+
 console.log('Parties complètes (invincible)');
-for (const surv of ['vigie', 'bastion']) {
+for (const surv of ['vigie', 'bastion', 'traqueuse', 'lame']) {
   const g = new Game({ survivor: surv, difficulty: 'tempete', seed: 2024 });
   const bot = makeBot(g, { farm: 200 });
-  let t = 0, maxEnemies = 0, maxProjs = 0;
+  let t = 0;
   const t0 = performance.now();
-  const stageTimes = [];
-  let lastStage = 1;
   while (!g.over && t < 60 * 40) {
     g.player.invuln = 10;
     g.update(1 / 60, bot(1 / 60));
     t += 1 / 60;
-    maxEnemies = Math.max(maxEnemies, g.enemies.length);
-    maxProjs = Math.max(maxProjs, g.projs.length);
-    if (g.stage !== lastStage) { stageTimes.push(t.toFixed(0)); lastStage = g.stage; }
     if (!finite(g)) { ok(false, 'valeur invalide à t=' + t.toFixed(1)); break; }
   }
   const ms = performance.now() - t0;
-  ok(g.over && g.over.win, `${surv} : victoire en ${(t / 60).toFixed(1)} min, étapes à ${stageTimes.join(', ')} s`);
-  console.log(`    niveau ${g.player.level}, ${g.stats.kills} kills, ${g.stats.items} objets, ${g.stats.chests} coffres, or total ${g.stats.gold}, difficulté « ${g.diffLabel.name} »`);
-  console.log(`    max ${maxEnemies} ennemis / ${maxProjs} projectiles, simulation ${(ms / t).toFixed(2)} ms par seconde de jeu`);
+  ok(g.over && g.over.win, `${surv} : victoire en ${(t / 60).toFixed(1)} min, niveau ${g.player.level}, ${g.stats.kills} kills (${(ms / t).toFixed(2)} ms par seconde de jeu)`);
 }
 
 console.log('Survie réelle du bot (sans invincibilité)');
-for (const surv of ['vigie', 'bastion']) {
+for (const surv of ['vigie', 'bastion', 'traqueuse', 'lame']) {
   const res = [];
   for (const seed of [11, 12, 13]) {
     const g = new Game({ survivor: surv, difficulty: 'tempete', seed });

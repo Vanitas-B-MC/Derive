@@ -3,7 +3,7 @@ export function makeBot(g, opts = {}) {
   const st = { target: null, retarget: 0, strafe: 1, strafeT: 0, jumpT: 0 };
   return function botInput(dt) {
     const p = g.player;
-    const input = { move: [0, 0], yaw: p.yaw, pitch: p.pitch, fire1: false, fire2: false, utility: false, special: false, jump: false, sprint: true, interact: false };
+    const input = { move: [0, 0], yaw: p.yaw, pitch: p.pitch, fire1: false, fire2: false, utility: false, utilityHit: false, special: false, jump: false, sprint: true, interact: false };
     if (!p.alive) return input;
     // Cible : ennemi le plus proche
     st.retarget -= dt;
@@ -65,7 +65,12 @@ export function makeBot(g, opts = {}) {
     }
     st.jumpT -= dt;
     if (st.jumpT <= 0) { st.jumpT = 2 + Math.random() * 3; input.jump = true; }
-    if (p.hp < p.maxHp * 0.4) input.utility = true;
+    st.utilT = (st.utilT ?? 2) - dt;
+    if (p.hp < p.maxHp * 0.4 || (opts.mobile && st.utilT <= 0)) {
+      input.utility = true;
+      input.utilityHit = true;
+      st.utilT = 1.5 + Math.random() * 2;
+    } else if (p.dashCombo && Math.random() < 0.15) input.utilityHit = true;
     if (b.state === 'idle' && g.stageTime > (opts.farm ?? 240) && Math.hypot(b.x - p.pos[0], b.z - p.pos[2]) < 4) input.interact = true;
     return input;
   };

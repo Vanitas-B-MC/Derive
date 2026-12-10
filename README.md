@@ -45,14 +45,31 @@ Le jeu demande un navigateur récent avec WebGL2 (Chrome, Edge ou Firefox), une 
 
 ![Combat](docs/combat.jpg)
 
-### Survivants
+### Survivants et loadout
+Quatre survivants, chacun avec **deux compétences au choix par emplacement**. Le loadout se règle dans l'écran de sélection (onglet *Loadout*), avec un aperçu 3D du personnage, et il est sauvegardé.
 
-| | Vigie, tireuse agile | Bastion, colosse de près |
-| --- | --- | --- |
-| Principale | **Doublé** : rafale de deux pistolets | **Chevrotine** : 6 plombs en éventail |
-| Secondaire | **Trait perforant** : transperce une ligne d'ennemis | **Onde de choc** : repousse tout devant soi |
-| Utilitaire | **Roulade** : esquive pendant laquelle on est intouchable | **Charge** : fonce en renversant les ennemis |
-| Spéciale | **Grenade à fragmentation** | **Frappe sismique** : bond puis impact au sol |
+| | Principale | Secondaire | Utilitaire | Spéciale |
+| --- | --- | --- | --- | --- |
+| **Vigie**, tireuse polyvalente | Doublé · Carabine | Trait perforant · Décharge éclatée | Plongeon tactique · Glissade tactique | Grenade · Tir de suppression |
+| **Bastion**, colosse de près | Chevrotine · Riveteuse | Onde de choc · Harpon d'acier | Charge blindée · Grappin | Frappe sismique · Surcharge |
+| **Traqueuse**, archère mobile | Flèche traqueuse · Volée | Glaive rebondissant · Javelot | Clignement · Phase (3 charges) | Pluie de flèches · Baliste |
+| **Lame**, duelliste au sabre | Taille (combo en 3 coups) · Estoc | Uppercut · Tourbillon | Assaut fulgurant · Assaut focalisé | Éviscération · Lames d'ombre |
+
+![Écran de sélection et loadout](docs/selection.jpg)
+
+### Déplacements
+Les compétences de mouvement fonctionnent comme dans *Risk of Rain 2* :
+- **l'élan est conservé** : en sortie de roulade, de clignement ou de grappin, tu gardes ta vitesse, qui retombe progressivement au sol et reste longtemps en l'air ;
+- elles marchent **au sol comme en l'air** (en l'air, la roulade devient un plongeon et la glissade un bond) ;
+- utiliser la compétence utilitaire **lance le sprint** ;
+- quelques techniques : sauter pendant une glissade garde toute la vitesse, la charge de Bastion suit la caméra, l'assaut fulgurant de la Lame suit la visée (même vers le haut) et s'enchaîne trois fois, et le grappin projette loin si tu le lâches en sautant.
+
+### Animations
+Les animations sont procédurales :
+- **survivants** : genoux qui plient, jambes orientées selon la direction de marche (pas chassés, recul), bras qui se balancent au sprint, inclinaison dans les virages, poses propres à chaque compétence (roulade, glissade, coups de sabre, arc bandé, lancer…), réception après un saut, recul quand ils sont touchés, chute à la mort ;
+- **monstres** : trot du Rôdeur, dandinement du Cracheur, pas lourds de la Brute et du Colosse (poussière, tremblement), recul quand on les touche, culbute quand ils sont projetés, portail d'apparition, et des cadavres qui basculent, s'enfoncent puis se dissipent.
+
+![Animations : pas chassés, sprint, combo au sabre](docs/animations.jpg)
 
 ### Ennemis
 - **Rôdeur** : quadrupède rapide qui bondit sur toi.
@@ -88,13 +105,14 @@ js/
   core/              logique pure, sans DOM ni WebGL (testable dans Node)
     game.js          simulation : joueur, combat, objets, coffres, balise, étapes
     ai.js            comportements des ennemis et des boss
-    skills.js        compétences des survivants
+    skills.js        catalogue des compétences (loadout), compétences de mouvement
     director.js      apparition des ennemis à crédits
     terrain.js       terrain procédural, obstacles, placement
     items.js, enemies.js, survivors.js, biomes.js, rng.js
   view/              présentation
     world.js         instances, animations, particules, effets
     models.js        tous les modèles 3D construits en code
+    anim.js          animation procédurale (squelette, poses, marche)
     hud.js, camera.js, input.js, audio.js
 tests/
   sim.test.mjs       tests de la simulation (npm test)
@@ -119,7 +137,8 @@ Les tests vérifient :
 - les cinq terrains sur plusieurs graines (aucune valeur invalide, assez d'obstacles) ;
 - le placement des coffres, des autels et de la balise ;
 - les 27 objets réunis pendant 90 s de combat ;
-- deux parties complètes jusqu'à la victoire (Vigie et Bastion), avec un bot invincible ;
+- chaque variante de compétence des 4 survivants, pendant 3 min de jeu ;
+- une partie complète jusqu'à la victoire avec chaque survivant, joué par un bot invincible ;
 - la survie du bot sans invincibilité, pour avoir une idée de l'équilibrage.
 
 **Mode démo** : ouvrir `index.html?bot` puis lancer une partie. Le bot prend les commandes.
@@ -133,7 +152,7 @@ derive.game                // état complet de la partie
 ```
 
 ## Pistes pour la suite
-- Un 3e survivant à débloquer (par exemple un ingénieur avec tourelles).
+- Des survivants à débloquer par des défis (par exemple un ingénieur avec tourelles).
 - Des objets d'**équipement** à activer, et des objets « lunaires » à double tranchant.
 - Des événements de planète (pluie de météores, nuit, tempête).
 - Une manette et des touches configurables.

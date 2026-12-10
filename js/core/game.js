@@ -3,11 +3,11 @@ import { makeRng } from './rng.js';
 import { Terrain, PLAY } from './terrain.js';
 import { biomeForStage } from './biomes.js';
 import { ITEM, rollItem } from './items.js';
-import { SURVIVORS } from './survivors.js';
+import { SURVIVORS, SLOTS, sanitizeLoadout } from './survivors.js';
 import { ENEMIES, ELITES, ELITE_HP, ELITE_DMG } from './enemies.js';
 import { Director } from './director.js';
 import { updateEnemy } from './ai.js';
-import { updateSkills, skillCooldown } from './skills.js';
+import { updateSkills, skillCooldown, SKILLS } from './skills.js';
 import { clamp, norm, sub, add, scale, dist, distXZ, dot, len, angleDiff } from '../engine/math.js';
 
 export const DIFFICULTIES = {
@@ -40,10 +40,13 @@ export function segSphere(a, b, c, r) {
 }
 
 export class Game {
-  constructor({ survivor = 'vigie', difficulty = 'tempete', seed = Math.floor(Math.random() * 1e9) } = {}) {
+  constructor({ survivor = 'vigie', difficulty = 'tempete', seed = Math.floor(Math.random() * 1e9), loadout = null } = {}) {
     this.seed = seed;
     this.rnd = makeRng(seed);
     this.surv = SURVIVORS[survivor];
+    this.loadout = sanitizeLoadout(survivor, loadout || {});
+    this.queue = [];
+    this.zones = [];
     this.diff = DIFFICULTIES[difficulty];
     this.time = 0;
     this.stage = 0;
@@ -89,13 +92,11 @@ export class Game {
       pos: [0, 0, 0], vel: [0, 0, 0], yaw: 0, pitch: 0, grounded: true, jumpsLeft: 0,
       level: 1, xp: 0, gold: 0, items: {}, order: [],
       hp: s.hp, maxHp: s.hp, shield: 0, shieldMax: 0, lastHurt: -99,
-      skills: {
-        primary: { cd: 0, charges: 1, max: 1 },
-        secondary: { cd: 0, charges: 1, max: 1 },
-        utility: { cd: 0, charges: 1, max: 1 },
-        special: { cd: 0, charges: 1, max: 1 },
-      },
-      dash: null, invuln: 0, armorBonus: 0, galvan: 0, slow: 0, burns: [], fireTimer: 0, hand: 0,
+      skills: Object.fromEntries(SLOTS.map((k) => {
+        const n = SKILLS[this.loadout[k]].charges || 1;
+        return [k, { cd: 0, charges: n, max: n }];
+      })),
+      motion: null, grapple: null, evisc: null, act: null, overT: 0, sprintLock: 0, busyT: 0, invuln: 0, armorBonus: 0, galvan: 0, slow: 0, burns: [], fireTimer: 0, hand: 0,
       firing: 0, sprint: false, sprinting: false, hits: 0, alive: true, deadTime: 0,
       couronneT: 0, droneT: 0, bladeAngle: 0, bladeHits: new Map(), leap: null, lastPos: [0, 0, 0],
     };
@@ -125,15 +126,26 @@ export class Game {
     p.armor = s.armor + 15 * c('plaque');
     p.jumps = 1 + c('plume');
     p.cdMul = Math.pow(0.85, c('sablier'));
-    const u = p.skills.utility;
-    u.max = 1 + c('propulseur');
-    u.charges = Math.min(u.charges, u.max);
+    for (const k of SLOTS) {
+      const sk = p.skills[k];
+      sk.max = (SKILLS[this.loadout[k]].charges || 1) + (k === 'utility' ? c('propulseur') : 0);
+      sk.charges = Math.min(sk.charges, sk.max);
+    }
+  }
+
+  skillDef(slot) {
+    return SKILLS[this.loadout[slot]];
+  }
+
+  // Exécute fn après un délai (en temps de jeu).
+  later(t, fn) {
+    this.queue.push({ t, fn });
   }
 
   get attackSpeed() {
     const p = this.player;
     const rage = p.hp < p.maxHp * 0.5 ? 0.4 * this.count('rage') : 0;
-    return 1 + 0.15 * this.count('gachette') + rage;
+    return 1 + 0.15 * this.count('gachette') + rage + (p.overT > 0 ? 0.6 : 0);
   }
 
   get moveSpeed() {
@@ -204,8 +216,8 @@ export class Game {
 
   hurtPlayer(amount, source = null, opts = {}) {
     const p = this.player;
-    if (!p.alive || p.invuln > 0 || this.over) return 0;
-    const armor = p.armor + p.armorBonus;
+    if (!p.alive || p.invuln > 0 || this.over || (p.motion && p.motion.invuln > 0) || p.evisc) return 0;
+    const armor = p.armor + p.armorBonus + (p.overT > 0 ? 50 : 0);
     let dmg = armor >= 0 ? amount * (100 / (100 + armor)) : amount * (2 - 100 / (100 - armor));
     dmg = Math.max(1, dmg);
     let rest = dmg;
@@ -282,8 +294,12 @@ export class Game {
     p.vel = [0, -4, 0];
     p.yaw = Math.atan2(bp.x - sp.x, bp.z - sp.z) + rnd.range(-1, 1);
     p.pitch = -0.1;
-    p.dash = null;
+    p.motion = null;
+    p.grapple = null;
+    p.evisc = null;
     p.leap = null;
+    this.queue = [];
+    this.zones = [];
     p.invuln = 3;
 
     const place = (type, n, r) => {
@@ -543,7 +559,7 @@ export class Game {
     const value = (def.boss ? 300 : def.cost) * (e.elite ? 4 : 1);
     this.giveGold(value * 0.55 * this.coeff, pos);
     this.giveXp(value * 0.8 * this.coeff);
-    this.emit('kill', { pos, id: def.id, elite: e.elite, boss: !!def.boss, size: def.radius });
+    this.emit('kill', { pos, id: def.id, elite: e.elite, boss: !!def.boss, size: def.radius, body: { def, elite: e.elite, pos: [...e.pos], yaw: e.yaw, kb: [...e.kb], air: e.air || !!def.flying, anim: e.anim } });
     const c = (id) => this.count(id);
     if (c('meche')) {
       this.explode(pos, 7 + 2.5 * (c('meche') - 1), 1.5, { depth: 1, burn: true, color: [1, 0.5, 0.15] });
@@ -589,6 +605,7 @@ export class Game {
   }
 
   enemyShot(e, from, dir, speed, dmg, kind = 'orb', radius = 0.5, grav = 0) {
+    e.atkT = this.time;
     this.projs.push({
       team: 'e', kind, pos: [...from], vel: scale(norm(dir), speed), radius, life: 6, grav, dmg, src: e,
     });
@@ -603,8 +620,10 @@ export class Game {
     const p = this.player;
     this.updatePlayer(dt, input);
     if (this.over) return;
+    this.runQueue(dt);
     updateSkills(this, dt, input);
     this.updateItems(dt);
+    this.updateZones(dt);
     this.director.update(dt);
     for (const e of this.enemies) if (e.alive) this.updateEnemyCommon(e, dt);
     this.separate();
@@ -646,39 +665,63 @@ export class Game {
       if (this.time - p.lastHurt > 7 && p.shield < p.shieldMax) p.shield = Math.min(p.shieldMax, p.shield + p.shieldMax * dt * 0.5);
     }
 
-    // Déplacement
+    // Déplacement : contrôle au sol vif, élan conservé en l'air et après les compétences
+    p.overT = Math.max(0, p.overT - dt);
+    p.sprintLock = Math.max(0, p.sprintLock - dt);
     const mv = input.move || [0, 0];
     let wish = add(scale(fwd, mv[1]), scale(right, mv[0]));
     const wl = len(wish);
     if (wl > 1) wish = scale(wish, 1 / wl);
-    p.sprinting = !!input.sprint && mv[1] > 0.3 && p.firing <= 0 && !p.dash;
+    const moving = wl > 0.1;
+    p.sprinting = !!input.sprint && moving && (mv[1] > 0.3 || p.sprintLock > 0) && p.firing <= 0;
     let speed = this.moveSpeed * (p.sprinting ? 1.45 : 1);
     if (T.waterLevel !== null && p.pos[1] < T.waterLevel + 0.3) speed *= 0.85;
 
-    if (p.dash) {
-      const d = p.dash;
-      d.t -= dt;
-      p.vel[0] = d.dir[0] * d.speed;
-      p.vel[2] = d.dir[2] * d.speed;
-      if (d.kind === 'charge') this.chargeHits(d);
-      if (d.t <= 0) {
-        p.dash = null;
-        p.armorBonus = 0;
-      }
+    if (p.evisc) {
+      this.updateEvisc(dt);
+      if (!p.alive) return;
+    } else if (p.motion) {
+      this.updateMotion(dt, input, wish);
+    } else if (p.grapple) {
+      this.updateGrapple(dt, input);
     } else {
-      const acc = p.grounded ? 70 : 18;
       const tx = wish[0] * speed, tz = wish[2] * speed;
-      const dx = tx - p.vel[0], dz = tz - p.vel[2];
-      const dl = Math.hypot(dx, dz);
-      const step = Math.min(dl, acc * dt);
-      if (dl > 1e-5) {
-        p.vel[0] += (dx / dl) * step;
-        p.vel[2] += (dz / dl) * step;
+      const cur = Math.hypot(p.vel[0], p.vel[2]);
+      if (p.grounded) {
+        // au-dessus de la vitesse normale (après un élan) : on ralentit progressivement
+        const acc = cur > speed + 0.5 ? 34 : 75;
+        const dx = tx - p.vel[0], dz = tz - p.vel[2];
+        const dl = Math.hypot(dx, dz);
+        const step = Math.min(dl, acc * dt);
+        if (dl > 1e-5) { p.vel[0] += (dx / dl) * step; p.vel[2] += (dz / dl) * step; }
+      } else {
+        // en l'air : on peut orienter sa course sans perdre l'élan acquis
+        const cap = Math.max(cur, speed);
+        p.vel[0] += wish[0] * 24 * dt;
+        p.vel[2] += wish[2] * 24 * dt;
+        if (!moving) {
+          const k = Math.exp(-0.6 * dt);
+          p.vel[0] *= k; p.vel[2] *= k;
+        }
+        const nl = Math.hypot(p.vel[0], p.vel[2]);
+        if (nl > cap) { p.vel[0] *= cap / nl; p.vel[2] *= cap / nl; }
       }
     }
 
     // Saut
-    if (input.jump && !p.leap) {
+    if (input.jump && p.grapple) {
+      // lâcher le grappin en sautant : petite impulsion vers le haut
+      p.grapple = null;
+      p.vel[1] = Math.max(p.vel[1] + 6, 8);
+      this.emit('jump', { pos: [...p.pos], air: true });
+    } else if (input.jump && p.motion && p.motion.jumpCancel) {
+      // saut pendant une glissade : on garde toute la vitesse
+      const sp = Math.hypot(p.vel[0], p.vel[2]);
+      this.endMotion(sp);
+      p.vel[1] = this.surv.jump;
+      p.grounded = false;
+      this.emit('jump', { pos: [...p.pos] });
+    } else if (input.jump && !p.leap && !p.evisc && !(p.motion && p.motion.fly)) {
       if (p.grounded) {
         p.vel[1] = this.surv.jump;
         p.grounded = false;
@@ -690,7 +733,8 @@ export class Game {
         this.emit('jump', { pos: [...p.pos], air: true });
       }
     }
-    p.vel[1] -= GRAVITY * dt * (p.leap && p.vel[1] < 0 ? 1.8 : 1);
+    const gmul = p.evisc ? 0 : p.motion ? (p.motion.fly ? 0 : p.motion.gravity ?? 1) : p.grapple ? 0.35 : p.leap && p.vel[1] < 0 ? 1.8 : 1;
+    p.vel[1] -= GRAVITY * dt * gmul;
     if (p.vel[1] < -45) p.vel[1] = -45;
 
     const nx = p.pos[0] + p.vel[0] * dt;
@@ -738,6 +782,7 @@ export class Game {
       p.grounded = true;
       p.jumpsLeft = p.jumps - 1;
       if (p.leap) this.leapLand();
+      if (p.motion && p.motion.fly && p.motion.dir[1] < -0.2) this.endMotion();
     } else {
       p.grounded = p.pos[1] - g < 0.08 && p.vel[1] <= 0;
       if (p.grounded) p.pos[1] = g;
@@ -752,7 +797,7 @@ export class Game {
     const yaw = p.yaw, pitch = p.pitch;
     const dir = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
     const right = [-Math.cos(yaw), 0, Math.sin(yaw)];
-    const cs = this.surv.id === 'bastion' ? { side: 1.15, up: 2.3, dist: 7.4 } : { side: 0.85, up: 1.9, dist: 6.2 };
+    const cs = this.surv.cam;
     const pivot = [p.pos[0] + right[0] * cs.side, p.pos[1] + cs.up, p.pos[2] + right[2] * cs.side];
     let distCam = input.camDist ?? cs.dist;
     // Évite que la caméra passe sous le terrain
@@ -829,10 +874,10 @@ export class Game {
     }
     for (const h of list) {
       const at = [from[0] + dir[0] * h.t, from[1] + dir[1] * h.t, from[2] + dir[2] * h.t];
-      this.damageEnemy(h.e, o.coeff ?? 1, { proc: o.proc, pos: at, kb: o.kb ? scale(dir, o.kb) : null, kind: o.kind });
+      this.damageEnemy(h.e, o.coeff ?? 1, { proc: o.proc, pos: at, kb: o.kb ? scale(dir, o.kb) : null, kind: o.kind, stun: o.stun });
     }
     const to = [from[0] + dir[0] * end, from[1] + dir[1] * end, from[2] + dir[2] * end];
-    this.emit('beam', { from, to, kind: o.kind || 'beam', hit: list.length > 0 || tg <= range });
+    if (!o.noBeam) this.emit('beam', { from, to, kind: o.kind || 'beam', hit: list.length > 0 || tg <= range });
     return list;
   }
 
@@ -840,26 +885,182 @@ export class Game {
     this.projs.push({
       team: 'p', kind: o.kind || 'bullet', pos: [...from], vel: scale(dir, o.speed || 160), radius: o.radius || 0.25,
       life: (o.range || 120) / (o.speed || 160), grav: o.grav || 0, coeff: o.coeff, proc: o.proc ?? 1,
-      pierce: !!o.pierce, hitSet: o.pierce ? new Set() : null, explode: o.explode || 0, kb: o.kb || 0, depth: o.depth || 0,
+      pierce: !!o.pierce, hitSet: o.pierce || o.bounce ? new Set() : null, explode: o.explode || 0, kb: o.kb || 0, depth: o.depth || 0,
+      homing: o.homing || null, speed: o.speed || 160, bounce: o.bounce || 0, homingNoRetarget: !!o.homing,
       start: [...from],
     });
   }
 
-  chargeHits(d) {
+  // ------------------------------------------------------------------ compétences de mouvement
+  startMotion(m) {
     const p = this.player;
+    if (p.motion) this.endMotion();
+    p.grapple = null;
+    m.t = 0;
+    m.dir = norm(m.dir);
+    if (!m.fly) m.dir = norm([m.dir[0], 0, m.dir[2]]);
+    m.hitSet = new Set();
+    m.invuln = m.invuln || 0;
+    if (m.armor) p.armorBonus = m.armor;
+    p.motion = m;
+    p.act = { name: m.kind, t: 0, dur: m.dur };
+  }
+
+  updateMotion(dt, input, wish) {
+    const p = this.player;
+    const m = p.motion;
+    m.t += dt;
+    m.invuln = Math.max(0, m.invuln - dt);
+    if (m.steer) {
+      // suit la caméra (charge)
+      const want = Math.atan2(Math.sin(p.yaw), Math.cos(p.yaw));
+      const cur = Math.atan2(m.dir[0], m.dir[2]);
+      const turn = Math.max(-m.steer * dt, Math.min(m.steer * dt, angleDiff(cur, want)));
+      const a = cur + turn;
+      m.dir = [Math.sin(a), 0, Math.cos(a)];
+    }
+    if (m.follow && len(wish) > 0.1) {
+      const k = Math.min(1, m.follow * dt);
+      m.dir = norm([m.dir[0] + (wish[0] - m.dir[0]) * k, 0, m.dir[2] + (wish[2] - m.dir[2]) * k]);
+    }
+    const k = Math.min(1, m.t / m.dur);
+    const sp = m.speed + (m.speedEnd - m.speed) * k;
+    p.vel[0] = m.dir[0] * sp;
+    p.vel[2] = m.dir[2] * sp;
+    if (m.fly) p.vel[1] = m.dir[1] * sp;
+    if (m.hit) this.motionHits(m);
+    if (p.motion === m && m.t >= m.dur) this.endMotion();
+  }
+
+  endMotion(exitSpeed = null) {
+    const p = this.player;
+    const m = p.motion;
+    if (!m) return;
+    p.motion = null;
+    p.armorBonus = 0;
+    const ex = exitSpeed ?? m.exit ?? 0;
+    p.vel[0] = m.dir[0] * ex;
+    p.vel[2] = m.dir[2] * ex;
+    if (m.fly) p.vel[1] = m.dir[1] * ex * 0.6 + (m.dir[1] > 0.2 ? 3 : 0);
+    if (m.onEnd) m.onEnd();
+  }
+
+  motionHits(m) {
+    const p = this.player;
+    const h = m.hit;
+    const c0 = [p.pos[0], p.pos[1] + 1, p.pos[2]];
     for (const e of this.enemies) {
-      if (!e.alive || d.hit.has(e)) continue;
-      if (distXZ(e.pos, p.pos) < e.def.radius + 1.6 && Math.abs(this.enemyCenter(e)[1] - p.pos[1] - 1) < e.def.hitR + 1.5) {
-        d.hit.add(e);
-        this.damageEnemy(e, 3, { kb: [d.dir[0] * 16, 7, d.dir[2] * 16], stun: 0.6, kind: 'smash' });
-        this.emit('impact', { pos: this.enemyCenter(e) });
+      if (!e.alive || m.hitSet.has(e)) continue;
+      if (dist(this.enemyCenter(e), c0) > e.def.hitR + h.r) continue;
+      m.hitSet.add(e);
+      const big = e.def.boss || e.def.id === 'brute';
+      this.damageEnemy(e, big && m.stopOnBig ? m.stopOnBig : h.coeff, {
+        kb: [m.dir[0] * h.kb, h.lift || 0, m.dir[2] * h.kb], stun: h.stun, kind: 'smash',
+      });
+      this.emit('impact', { pos: this.enemyCenter(e), big });
+      if (h.refresh && p.dashCombo) p.dashCombo.window = 1.0;
+      if (big && m.stopOnBig) {
+        this.emit('quake', { pos: [...p.pos], small: true });
+        this.endMotion(0);
+        p.vel[0] = -m.dir[0] * 6;
+        p.vel[2] = -m.dir[2] * 6;
+        p.vel[1] = 6;
+        return;
       }
     }
+  }
+
+  updateGrapple(dt, input) {
+    const p = this.player;
+    const gr = p.grapple;
+    gr.t += dt;
+    if (gr.enemy) {
+      if (!gr.enemy.alive) { p.grapple = null; return; }
+      gr.anchor = this.enemyCenter(gr.enemy);
+    }
+    const c = [p.pos[0], p.pos[1] + 1, p.pos[2]];
+    const d = sub(gr.anchor, c);
+    const l = len(d);
+    if (l < 3.2 || gr.t > 2.4 || (input.utilityHit && gr.t > 0.15)) {
+      p.grapple = null;
+      p.utilLock = 0.35;
+      if (l < 3.2) p.vel[1] = Math.max(p.vel[1], 5);
+      return;
+    }
+    const dir = scale(d, 1 / l);
+    p.vel = add(p.vel, scale(dir, 75 * dt));
+    // léger contrôle latéral
+    const sp = len(p.vel);
+    if (sp > 36) p.vel = scale(p.vel, 36 / sp);
+    p.grounded = false;
+  }
+
+  updateEvisc(dt) {
+    const p = this.player;
+    const ev = p.evisc;
+    ev.t += dt;
+    ev.next -= dt;
+    p.vel = [0, 0, 0];
+    if (ev.next <= 0) {
+      ev.next = 0.1 / Math.min(2, this.attackSpeed);
+      const near = this.enemies.filter((e) => e.alive && dist(e.pos, ev.origin) < 26);
+      if (!near.length) {
+        ev.t = ev.dur;
+      } else {
+        const e = this.rnd.pick(near);
+        const a = this.rnd() * Math.PI * 2;
+        const r = e.def.radius + 1.2;
+        const from = [...p.pos];
+        p.pos = [e.pos[0] + Math.cos(a) * r, e.def.flying ? e.pos[1] - 1 : e.pos[1], e.pos[2] + Math.sin(a) * r];
+        p.yaw = Math.atan2(e.pos[0] - p.pos[0], e.pos[2] - p.pos[2]);
+        this.damageEnemy(e, 1.1, { proc: 1, kind: 'slash' });
+        this.emit('eviscHit', { from, to: [...p.pos], at: this.enemyCenter(e) });
+      }
+    }
+    if (ev.t >= ev.dur) {
+      p.evisc = null;
+      p.invuln = Math.max(p.invuln, 0.4);
+      p.vel[1] = 4;
+      this.emit('eviscEnd', { pos: [...p.pos] });
+    }
+  }
+
+  runQueue(dt) {
+    if (!this.queue.length) return;
+    const due = [];
+    for (const q of this.queue) {
+      q.t -= dt;
+      if (q.t <= 0) due.push(q);
+    }
+    if (!due.length) return;
+    this.queue = this.queue.filter((q) => q.t > 0);
+    if (this.player.alive) for (const q of due) q.fn();
+  }
+
+  // Zones posées par le joueur (pluie de flèches...)
+  updateZones(dt) {
+    for (const z of this.zones) {
+      z.t += dt;
+      z.next -= dt;
+      for (const e of this.enemies) {
+        if (e.alive && z.slow && distXZ(e.pos, z.pos) < z.r + e.def.radius) e.slowT = 0.3;
+      }
+      if (z.next <= 0 && z.t < z.dur) {
+        z.next += z.tick;
+        for (const e of this.enemies) {
+          if (!e.alive || distXZ(e.pos, z.pos) > z.r + e.def.radius) continue;
+          if (e.pos[1] - z.pos[1] > 14) continue;
+          this.damageEnemy(e, z.coeff, { proc: 0.2, kind: 'arrow' });
+        }
+      }
+    }
+    this.zones = this.zones.filter((z) => z.t < z.dur);
   }
 
   leapLand() {
     const p = this.player;
     p.leap = null;
+    p.act = { name: 'land', t: 0, dur: 0.4 };
     p.invuln = Math.max(p.invuln, 0.1);
     this.explode([p.pos[0], p.pos[1] + 0.5, p.pos[2]], 11, 9, { kb: 14, lift: 12, stun: 1, color: [0.5, 0.8, 1], big: true, kind: 'smash' });
     this.emit('quake', { pos: [...p.pos] });
@@ -949,6 +1150,10 @@ export class Game {
     e.dots = e.dots.filter((d) => d.ticks > 0);
     if (e.stun > 0) e.stun -= dt;
     else updateEnemy(this, e, dt);
+    if (e.slowT > 0) {
+      e.slowT -= dt;
+      e.vel[0] *= 0.45; e.vel[2] *= 0.45;
+    }
     if (!e.alive) return;
     const T = this.terrain;
     // Recul
@@ -1080,10 +1285,33 @@ export class Game {
             kb: pr.kb ? scale(norm(pr.vel), pr.kb) : null,
           });
           this.emit('hit', { pos: at, kind: pr.kind });
+          if (pr.bounce > 0) {
+            // ricochet vers l'ennemi suivant
+            pr.hitSet.add(e);
+            let next = null, nd = 22;
+            for (const o of this.enemies) {
+              if (!o.alive || pr.hitSet.has(o)) continue;
+              const dd = dist(this.enemyCenter(o), at);
+              if (dd < nd) { nd = dd; next = o; }
+            }
+            if (next) {
+              pr.bounce--;
+              pr.coeff *= 1.1;
+              pr.homing = next;
+              pr.pos = at;
+              pr.vel = scale(norm(sub(this.enemyCenter(next), at)), pr.speed);
+              pr.life = Math.max(pr.life, 1.5);
+              pr.bounced = true;
+              this.emit('bounce', { pos: at });
+              break;
+            }
+            consumed = true; pr.end = at; break;
+          }
           if (pr.pierce) pr.hitSet.add(e);
           else { consumed = true; pr.end = at; break; }
         }
         if (consumed) { pr.dead = true; continue; }
+        if (pr.bounced) { pr.bounced = false; continue; }
       } else {
         const t = p.alive ? segSphere(a, b, pc, 0.7 + pr.radius) : -1;
         if (t >= 0 && t <= tHit) {
