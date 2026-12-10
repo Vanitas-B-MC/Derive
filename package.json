@@ -1,0 +1,11 @@
+{
+  "name": "derive",
+  "version": "1.0.0",
+  "description": "DÉRIVE : roguelite de tir à la 3e personne dans le navigateur, moteur WebGL2 maison.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "test": "node tests/sim.test.mjs"
+  }
+}

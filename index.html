@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DÉRIVE — roguelite 3D</title>
+  <meta name="description" content="DÉRIVE : un roguelite de tir à la 3e personne dans le navigateur. Survis, accumule des objets, active la balise.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 30 16 16 30 2 16Z' fill='%23f0a040'/%3E%3Cpath d='M16 9 23 16 16 23 9 16Z' fill='%23181822'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <canvas id="view"></canvas>
+
+  <div id="hud" class="hidden">
+    <div id="vignette"></div>
+    <div id="invuln"></div>
+    <div id="labels"></div>
+    <div id="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
+
+    <div class="corner tl">
+      <div id="runbox">
+        <div id="stageName"></div>
+        <div class="row"><div id="timer">00:00</div><div id="diff"><div id="diffBar"><div id="diffFill"></div></div><span id="diffName"></span></div></div>
+      </div>
+      <div id="objective"></div>
+    </div>
+
+    <div class="corner tr">
+      <div id="gold"></div>
+      <div id="items"></div>
+    </div>
+
+    <div id="bossbars"></div>
+
+    <div class="corner bl">
+      <div id="buffs"></div>
+      <div class="vitals">
+        <div id="level">1</div>
+        <div id="bars">
+          <div id="hpbar"><div id="hpfill"></div><div id="shieldfill"></div><span id="hptext"></span></div>
+          <div id="xpbar"><div id="xpfill"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="corner br" id="skills"></div>
+
+    <div id="prompt"></div>
+    <div id="toast"></div>
+    <div id="announce"></div>
+    <div id="beaconMark"></div>
+    <div id="tabPanel"></div>
+    <div id="fps"></div>
+    <div id="lockHint">Clique pour reprendre le contrôle</div>
+  </div>
+
+  <div id="menu"></div>
+
+  <noscript>DÉRIVE a besoin de JavaScript.</noscript>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
